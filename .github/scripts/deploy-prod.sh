@@ -138,7 +138,8 @@ compose_prod exec -T app php artisan migrate --pretend --force --no-interaction
 compose_prod exec -T app php artisan migrate --force --no-interaction
 
 # Smoke test: verify endpoint from APP_URL and force local resolution.
-# Tries HTTPS first; falls back to HTTP to support both TLS termination modes.
+# Tries HTTPS first (-k: the Cloudflare Origin CA certificate is not publicly trusted; its
+# validity is checked separately below); falls back to HTTP to support both TLS termination modes.
 APP_URL="$(grep -E '^APP_URL=' .env.production | head -n1 | cut -d'=' -f2- | tr -d '"')"
 if [ -z "$APP_URL" ]; then
   echo "Smoke test failed: APP_URL is not set in .env.production"
@@ -161,7 +162,7 @@ fi
 attempt=1
 max_attempts=10
 while [ "$attempt" -le "$max_attempts" ]; do
-  if curl -fsS --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:443:127.0.0.1" -o /dev/null "https://$APP_HOST/" || \
+  if curl -fsSk --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:443:127.0.0.1" -o /dev/null "https://$APP_HOST/" || \
      curl -fsS --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:80:127.0.0.1"  -o /dev/null "http://$APP_HOST/"; then
     echo "Smoke test passed on attempt $attempt"
     break
@@ -170,7 +171,7 @@ while [ "$attempt" -le "$max_attempts" ]; do
   if [ "$attempt" -eq "$max_attempts" ]; then
     echo "Smoke test failed after $max_attempts attempts"
     echo "--- curl diagnostics ---"
-    curl -v --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:443:127.0.0.1" -o /dev/null "https://$APP_HOST/" 2>&1 || true
+    curl -vk --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:443:127.0.0.1" -o /dev/null "https://$APP_HOST/" 2>&1 || true
     curl -v --connect-timeout 5 --max-time 15 --resolve "$APP_HOST:80:127.0.0.1"  -o /dev/null "http://$APP_HOST/"  2>&1 || true
     echo "--- compose status ---"
     compose_prod ps
@@ -182,6 +183,35 @@ while [ "$attempt" -le "$max_attempts" ]; do
   attempt=$((attempt + 1))
   sleep 3
 done
+
+# Certificate check: the smoke test above falls back to HTTP (which only returns a 301),
+# so an expired or missing TLS certificate would otherwise go unnoticed until Cloudflare
+# starts answering 526. Origin CA certificates are not publicly trusted, so inspect the
+# certificate itself instead of relying on curl's verification.
+if command -v openssl >/dev/null 2>&1; then
+  CERT_PEM="$(echo | timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$APP_HOST" 2>/dev/null | openssl x509 2>/dev/null || true)"
+
+  if [ -z "$CERT_PEM" ]; then
+    echo "Certificate check failed: no TLS certificate served on 127.0.0.1:443 for $APP_HOST"
+    compose_prod logs --tail=40 nginx
+    exit 1
+  fi
+
+  CERT_NOT_AFTER="$(printf '%s\n' "$CERT_PEM" | openssl x509 -noout -enddate | cut -d= -f2)"
+
+  if ! printf '%s\n' "$CERT_PEM" | openssl x509 -noout -checkend 0 >/dev/null; then
+    echo "Certificate check failed: the TLS certificate for $APP_HOST expired on $CERT_NOT_AFTER"
+    exit 1
+  fi
+
+  if ! printf '%s\n' "$CERT_PEM" | openssl x509 -noout -checkend $((30 * 86400)) >/dev/null; then
+    echo "::warning::TLS certificate for $APP_HOST expires within 30 days ($CERT_NOT_AFTER)"
+  else
+    echo "Certificate check passed (valid until $CERT_NOT_AFTER)"
+  fi
+else
+  echo "Certificate check skipped: openssl is not available on the runner"
+fi
 
 compose_prod ps
 docker image prune -f

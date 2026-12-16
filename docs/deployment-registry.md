@@ -18,7 +18,7 @@ On the VM, ensure these are installed:
 
 - Docker Engine + Docker Compose v2
 - Git (required by `actions/checkout` on self-hosted runners)
-- A valid Let's Encrypt certificate for `www.sdc-cloud.me` and `sdc-cloud.me`
+- A Cloudflare Origin CA certificate for `sdc-cloud.me` and `*.sdc-cloud.me` installed in `/etc/ssl/chirper-origin/` (see [`origin-ca.md`](origin-ca.md))
 - GitHub Actions self-hosted runner service (Linux x64 label)
 - Self-hosted runner service user must have Docker access (typically in `docker` group)
 
@@ -100,6 +100,11 @@ In GitHub Actions, run workflow manually with:
 
 The workflow will pull that tag and redeploy.
 
+> **Limit:** images built before the switch to Cloudflare Origin CA (`95dbb6f` and earlier) cannot be
+> rolled back to this way. Their nginx configuration reads `/etc/ssl/letsencrypt`, which
+> `compose.prod.yaml` on `main` no longer mounts, so nginx would fail to start. To go back that far,
+> revert the Origin CA commit on `main` and make sure the VM has a valid Let's Encrypt certificate.
+
 ## 5. Notes
 
 - `compose.yaml` remains for local development.
@@ -107,7 +112,8 @@ The workflow will pull that tag and redeploy.
 - CI deployment writes `.env.production` from `ENV_PRODUCTION` at runtime.
 - CI injects `DOCKER_USERNAME` and `IMAGE_TAG` at runtime; keep `.env.production` focused on app/database/runtime settings.
 - `compose.prod.yaml` maps `80:80` and `443:443` for HTTP + HTTPS.
-- TLS certs are mounted from VM `/etc/letsencrypt` to container `/etc/ssl/letsencrypt` (read-only).
+- The Origin CA certificate and key are mounted from VM `/etc/ssl/chirper-origin` to container `/etc/ssl/origin` (read-only). Cloudflare SSL/TLS mode must be `Full (strict)` and the DNS records must stay proxied (orange cloud).
+- `deploy-prod.sh` fails the deployment if the certificate served by nginx is missing or expired, and prints a warning when it expires within 30 days.
 - Development Nginx uses `docker/nginx/default.conf` (HTTP only); production image uses `docker/nginx/default.prod.conf` (TLS + redirect).
 - Current setup assumes public Docker Hub repositories.
 - PostgreSQL data is persisted in the `sail-pgsql` volume. If DB credentials are changed in `ENV_PRODUCTION`, deployment now syncs the database role password before app startup.
