@@ -11,7 +11,8 @@ certificate, which is valid for up to 15 years and therefore needs no renewal jo
 ## Why not Let's Encrypt on the origin?
 
 The previous setup used a Let's Encrypt certificate (90 days) with no renewal automation in
-the repository. When it expired, Cloudflare in Full (strict) mode answered every request with
+the repository, and nothing reloaded nginx after a renewal. Once nginx serves an expired
+certificate, Cloudflare in Full (strict) mode answers every request with
 **HTTP 526 (Invalid SSL certificate)**. Port 80 also redirects everything to HTTPS, which
 makes HTTP-01 renewal harder than it needs to be.
 
@@ -43,7 +44,8 @@ makes HTTP-01 renewal harder than it needs to be.
    curl -sI https://sdc-cloud.me/ | head -3
    ```
 
-   The issuer should be `CloudFlare Origin SSL Certificate Authority`, and the site should
+   The issuer should be Cloudflare's Origin CA (`CloudFlare Origin SSL Certificate Authority`;
+   the name also contains `ECC` for an ECC key), and the site should
    answer `200` instead of `526`.
 6. Clean up the old Let's Encrypt setup if it is still there:
 
@@ -55,7 +57,8 @@ makes HTTP-01 renewal harder than it needs to be.
 
 `.github/scripts/deploy-prod.sh` inspects the certificate nginx actually serves after every
 deployment. It fails the deployment when the certificate is missing or expired, and prints a
-warning when it expires within 30 days.
+warning when it expires within 30 days. It runs only during deployments, so it does not replace
+continuous uptime or certificate monitoring.
 
 ## Rotating the certificate
 

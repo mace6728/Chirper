@@ -100,6 +100,11 @@ In GitHub Actions, run workflow manually with:
 
 The workflow will pull that tag and redeploy.
 
+> **Limit:** images built before the switch to Cloudflare Origin CA (`95dbb6f` and earlier) cannot be
+> rolled back to this way. Their nginx configuration reads `/etc/ssl/letsencrypt`, which
+> `compose.prod.yaml` on `main` no longer mounts, so nginx would fail to start. To go back that far,
+> revert the Origin CA commit on `main` and make sure the VM has a valid Let's Encrypt certificate.
+
 ## 5. Notes
 
 - `compose.yaml` remains for local development.

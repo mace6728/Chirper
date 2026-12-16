@@ -103,16 +103,16 @@ docs/                        deployment guide, Origin CA guide, screenshots
 
 - **Pull requests**: install dependencies, run the Pest suite, check formatting with Pint.
 - **Push to `main`**: run the tests, detect which part changed (app, nginx or docs only), build and push only the images that changed, then deploy on a self-hosted runner. The deploy script starts PostgreSQL first, syncs the database role, starts the app and nginx, verifies the frontend assets, runs migrations, and finishes with an HTTP smoke test and a TLS certificate check. If the first attempt fails, a self-heal script restarts the stack and the deployment is retried once.
-- **Rollback**: re-run the *Build and Deploy* workflow manually with `image_tag=<previous commit sha>`.
+- **Rollback**: re-run the *Build and Deploy* workflow manually with `image_tag=<previous commit sha>`. Images built before the switch to Origin CA need an extra step; see the [deployment guide](docs/deployment-registry.md#4-rollback).
 
 Full instructions, including the required secrets, are in [`docs/deployment-registry.md`](docs/deployment-registry.md).
 
 ## What I learned
 
-In 2026 the site went down with Cloudflare error **526**. The Let's Encrypt certificate on the origin had expired after 90 days: nothing in the repository renewed it, and the deploy smoke test silently fell back to plain HTTP, so it never noticed. The fix was structural rather than a one-off renewal:
+In 2026 the site went down with Cloudflare error **526**: Cloudflare no longer accepted the certificate nginx served. The origin used a 90-day Let's Encrypt certificate, and nothing in the repository renewed it or reloaded nginx after a renewal. Nothing raised an alert either: the only check was the smoke test, which runs during deployments, and it would have accepted the plain-HTTP redirect anyway. The fix was structural rather than a one-off renewal:
 
 - switch the origin to a **Cloudflare Origin CA certificate** (valid up to 15 years, no renewal job),
-- make the deploy fail when the certificate nginx serves is missing or expired, and warn 30 days before expiry,
+- make the deploy fail when the certificate nginx serves is missing or expired, and warn when it expires within 30 days (this runs only on deployments, so it is not continuous monitoring),
 - document the setup in [`docs/origin-ca.md`](docs/origin-ca.md).
 
 ## Roadmap
