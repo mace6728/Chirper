@@ -38,7 +38,8 @@ services:
             POSTGRES_USER: '${DB_USERNAME}'
             POSTGRES_PASSWORD: '${DB_PASSWORD:-secret}'
         volumes:
-            - 'sail-pgsql:/var/lib/postgresql/data'
+            # postgres:18 keeps its data in /var/lib/postgresql/18/docker, so mount the parent directory.
+            - 'sail-pgsql:/var/lib/postgresql'
         networks:
             - sail
         healthcheck:
