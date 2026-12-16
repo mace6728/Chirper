@@ -109,7 +109,7 @@ Full instructions, including the required secrets, are in [`docs/deployment-regi
 
 ## What I learned
 
-In 2026 the site went down with Cloudflare error **526**: Cloudflare no longer accepted the certificate nginx served. The origin used a 90-day Let's Encrypt certificate, and nothing in the repository renewed it or reloaded nginx after a renewal. Nothing raised an alert either: the only check was the smoke test, which runs during deployments, and it would have accepted the plain-HTTP redirect anyway. The fix was structural rather than a one-off renewal:
+In 2026 the site went down with Cloudflare error **526**: the 90-day Let's Encrypt certificate on the origin had expired. The VM's certbot timer did try to renew it, but every attempt failed: certbot was set up to validate through nginx on the host, while the site had moved to nginx in Docker. Nothing raised an alert either: the only check was the smoke test, which runs during deployments, and it would have accepted the plain-HTTP redirect anyway. The fix was structural rather than a one-off renewal:
 
 - switch the origin to a **Cloudflare Origin CA certificate** (valid up to 15 years, no renewal job),
 - make the deploy fail when the certificate nginx serves is missing or expired, and warn when it expires within 30 days (this runs only on deployments, so it is not continuous monitoring),
